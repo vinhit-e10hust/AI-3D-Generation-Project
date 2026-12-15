@@ -162,3 +162,29 @@ cython_debug/
 # default output directory
 output/
 outputs/
+# Python environments
+.venv/
+.venv-1/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Generated files
+outputs/
+*.log
+
+# Large model checkpoints
+*.ckpt
+*.pth
+*.pt
+*.safetensors
+
+# IDE
+.vscode/
+
+# Secrets
+.env
+.env.*
