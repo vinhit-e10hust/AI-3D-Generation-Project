@@ -10,6 +10,7 @@ import xatlas
 from PIL import Image
 
 from tsr.system import TSR
+from mesh_inspector import inspect_to_directory
 from tsr.utils import remove_background, resize_foreground, save_video
 from tsr.bake_texture import bake_texture
 
@@ -109,6 +110,7 @@ parser.add_argument(
     action="store_true",
     help="If specified, save a NeRF-rendered video. Default: false",
 )
+parser.add_argument('--inspect-mesh', action='store_true', help='Export mesh quality JSON and diagnostic PLY')
 args = parser.parse_args()
 
 output_dir = args.output_dir
@@ -172,6 +174,11 @@ for i, image in enumerate(images):
     timer.start("Extracting mesh")
     meshes = model.extract_mesh(scene_codes, not args.bake_texture, resolution=args.mc_resolution)
     timer.end("Extracting mesh")
+
+    os.makedirs(os.path.join(output_dir, str(i)), exist_ok=True)
+    if args.inspect_mesh:
+        report = inspect_to_directory(meshes[0], os.path.join(output_dir, str(i)))
+        logging.info('Mesh inspection: %s boundary edges, %s boundary regions', report['boundary_edges'], report['boundary_regions'])
 
     out_mesh_path = os.path.join(output_dir, str(i), f"mesh.{args.model_save_format}")
     if args.bake_texture:

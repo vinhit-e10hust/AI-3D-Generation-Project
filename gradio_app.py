@@ -11,6 +11,8 @@ from PIL import Image
 from functools import partial
 
 from tsr.system import TSR
+from mesh_inspector import inspect_to_directory
+import trimesh
 from tsr.utils import remove_background, resize_foreground, to_gradio_3d_orientation
 
 import argparse
@@ -68,6 +70,15 @@ def generate(image, mc_resolution, formats=["obj", "glb"]):
         mesh.export(mesh_path.name)
         rv.append(mesh_path.name)
     return rv
+
+
+def inspect_generated(mesh_path):
+    if not mesh_path:
+        raise gr.Error('Generate a mesh first')
+    mesh = trimesh.load(mesh_path, force='mesh', process=False)
+    folder = tempfile.mkdtemp(prefix='mesh-inspection-')
+    report = inspect_to_directory(mesh, folder)
+    return {k: v for k, v in report.items() if k != 'regions'}, os.path.join(folder, 'mesh_quality.json'), os.path.join(folder, 'mesh_diagnostics.ply')
 
 
 def run_example(image_pil):
@@ -133,6 +144,12 @@ with gr.Blocks(title="TripoSR") as interface:
                     interactive=False,
                 )
                 gr.Markdown("Note: The model shown here has a darker appearance. Download to get correct results.")
+    with gr.Row():
+        inspect_button = gr.Button('Inspect generated mesh')
+        quality_report = gr.JSON(label='Mesh topology report')
+        report_file = gr.File(label='Full report (JSON)')
+        diagnostics_file = gr.File(label='Diagnostic PLY (open in MeshLab)')
+    inspect_button.click(fn=inspect_generated, inputs=[output_model_obj], outputs=[quality_report, report_file, diagnostics_file])
     with gr.Row(variant="panel"):
         gr.Examples(
             examples=[
