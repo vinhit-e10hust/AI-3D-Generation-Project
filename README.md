@@ -77,7 +77,6 @@ pip install git+https://github.com/tatsy/torchmcubes.git
   year={2024}
 }
 ```
-
 ## Project3
 
 Thiet ke mo hinh 3D tu prompt
