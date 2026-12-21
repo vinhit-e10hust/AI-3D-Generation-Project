@@ -16,7 +16,10 @@ import trimesh
 from tsr.utils import remove_background, resize_foreground, to_gradio_3d_orientation
 
 import argparse
+from pathlib import Path
 
+
+PROJECT_DIR = Path(__file__).resolve().parent
 
 if torch.cuda.is_available():
     device = "cuda:0"
@@ -33,7 +36,9 @@ model = TSR.from_pretrained(
 model.renderer.set_chunk_size(8192)
 model.to(device)
 
-rembg_session = rembg.new_session()
+rembg_session = rembg.new_session(
+    providers=["CPUExecutionProvider"]
+)
 
 
 def check_input_image(input_image):
@@ -153,19 +158,19 @@ with gr.Blocks(title="TripoSR") as interface:
     with gr.Row(variant="panel"):
         gr.Examples(
             examples=[
-                "examples/hamburger.png",
-                "examples/poly_fox.png",
-                "examples/robot.png",
-                "examples/teapot.png",
-                "examples/tiger_girl.png",
-                "examples/horse.png",
-                "examples/flamingo.png",
-                "examples/unicorn.png",
-                "examples/chair.png",
-                "examples/iso_house.png",
-                "examples/marble.png",
-                "examples/police_woman.png",
-                "examples/captured.jpeg",
+                str(PROJECT_DIR / "examples" / "hamburger.png"),
+                str(PROJECT_DIR / "examples" / "poly_fox.png"),
+                str(PROJECT_DIR / "examples" / "robot.png"),
+                str(PROJECT_DIR / "examples" / "teapot.png"),
+                str(PROJECT_DIR / "examples" / "tiger_girl.png"),
+                str(PROJECT_DIR / "examples" / "horse.png"),
+                str(PROJECT_DIR / "examples" / "flamingo.png"),
+                str(PROJECT_DIR / "examples" / "unicorn.png"),
+                str(PROJECT_DIR / "examples" / "chair.png"),
+                str(PROJECT_DIR / "examples" / "iso_house.png"),
+                str(PROJECT_DIR / "examples" / "marble.png"),
+                str(PROJECT_DIR / "examples" / "police_woman.png"),
+                str(PROJECT_DIR / "examples" / "captured.jpeg"),
             ],
             inputs=[input_image],
             outputs=[processed_image, output_model_obj, output_model_glb],
