@@ -1,0 +1,13 @@
+prompt_id,category,prompt
+ball,simple,A red rubber ball
+cube,simple,A blue cube
+vase,simple,A white ceramic vase
+apple,simple,A green apple
+chair,medium,A wooden chair with four legs
+table,medium,A round wooden table with four legs
+house,medium,A small house with a triangular roof
+teapot,medium,A ceramic teapot with a handle and spout
+horse,complex,A brown horse
+robot,complex,A small humanoid robot
+bicycle,complex,A bicycle with two wheels
+dragon,complex,A green dragon with wings
