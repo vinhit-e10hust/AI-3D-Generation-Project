@@ -38,6 +38,35 @@ def check_environment():
     print("Shap-E and Mesh Inspector imports OK (no weights loaded).")
 
 
+def export_raw_mesh(raw, out, clock=perf_counter):
+    """Export original Shap-E geometry and reuse the existing inspector."""
+    import trimesh
+    from mesh_inspector import inspect_to_directory
+
+    with (out / "mesh.ply").open("wb") as f:
+        raw.write_ply(f)
+    mesh = trimesh.load(str(out / "mesh.ply"), force="mesh", process=False)
+    if not len(mesh.faces):
+        raise RuntimeError("Shap-E produced an empty mesh")
+    mesh.export(str(out / "mesh.obj"))
+    mesh.export(str(out / "mesh.glb"))
+    inspection_started = clock()
+    report = inspect_to_directory(mesh, out)
+    diagnostics = trimesh.load(str(out / "mesh_diagnostics.ply"), force="mesh", process=False)
+    diagnostics.export(str(out / "mesh_diagnostics.glb"))
+    return report, clock() - inspection_started
+
+
+def sample_one(sample_latents, model, diffusion, prompt, steps, guidance, dev):
+    return sample_latents(
+        batch_size=1, model=model, diffusion=diffusion,
+        guidance_scale=guidance, model_kwargs={"texts": [prompt]},
+        progress=True, clip_denoised=True, use_fp16=dev.type == "cuda",
+        use_karras=True, karras_steps=steps, sigma_min=1e-3,
+        sigma_max=160, s_churn=0, device=dev,
+    )
+
+
 def generate(prompt, out, seed=42, steps=64, guidance=15.0, device="auto"):
     prompt = validate(prompt, seed, steps, guidance, device)
     import torch
@@ -73,13 +102,7 @@ def generate(prompt, out, seed=42, steps=64, guidance=15.0, device="auto"):
     diffusion = diffusion_from_config(load_config("diffusion", cache_dir=str(cache)))
     loaded = now()
     with torch.no_grad():
-        latents = sample_latents(
-            batch_size=1, model=model, diffusion=diffusion,
-            guidance_scale=guidance, model_kwargs={"texts": [prompt]},
-            progress=True, clip_denoised=True, use_fp16=dev.type == "cuda",
-            use_karras=True, karras_steps=steps, sigma_min=1e-3,
-            sigma_max=160, s_churn=0, device=dev,
-        )
+        latents = sample_one(sample_latents, model, diffusion, prompt, steps, guidance, dev)
         sampled = now()
         # Release the diffusion model before decoding to reduce peak GPU memory.
         del model, diffusion
@@ -89,17 +112,7 @@ def generate(prompt, out, seed=42, steps=64, guidance=15.0, device="auto"):
         decoder_loaded = now()
         raw = decode_latent_mesh(xm, latents[0]).tri_mesh()
     decoded = now()
-    with (out / "mesh.ply").open("wb") as f:
-        raw.write_ply(f)
-    mesh = trimesh.load(str(out / "mesh.ply"), force="mesh", process=False)
-    if not len(mesh.faces):
-        raise RuntimeError("Shap-E produced an empty mesh")
-    mesh.export(str(out / "mesh.obj"))
-    mesh.export(str(out / "mesh.glb"))
-    inspection_started = now()
-    report = inspect_to_directory(mesh, out)
-    diagnostics = trimesh.load(str(out / "mesh_diagnostics.ply"), force="mesh", process=False)
-    diagnostics.export(str(out / "mesh_diagnostics.glb"))
+    report, inspection_seconds = export_raw_mesh(raw, out, now)
     finished = now()
     metadata = {
         "model": "Shap-E text300M", "prompt": prompt, "seed": seed, "steps": steps,
@@ -110,7 +123,7 @@ def generate(prompt, out, seed=42, steps=64, guidance=15.0, device="auto"):
         "decoder_initialization_seconds": round(decoder_loaded - sampled, 3),
         "decoding_seconds": round(decoded - decoder_loaded, 3),
         "generation_seconds": round((sampled - loaded) + (decoded - decoder_loaded), 3),
-        "inspection_and_diagnostic_export_seconds": round(finished - inspection_started, 3),
+        "inspection_and_diagnostic_export_seconds": round(inspection_seconds, 3),
         "total_seconds": round(finished - started, 3),
     }
     (out / "generation.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
