@@ -86,3 +86,9 @@ Thiet ke mo hinh 3D tu prompt
 Local prompt-based generation with Shap-E, isolated from TripoSR dependencies,
 and automatic evaluation with Mesh Inspector. See [TEXT_TO_3D.md](TEXT_TO_3D.md)
 for the Windows setup, CLI, Gradio workflow, and evaluation protocol.
+
+### Phase 3 — Batch Evaluation
+
+Generate meshes across prompts and seeds with one sampler load and one decoder
+load per batch, inspect topology automatically, and create an offline HTML
+report. See [BATCH_EVALUATION.md](BATCH_EVALUATION.md).
