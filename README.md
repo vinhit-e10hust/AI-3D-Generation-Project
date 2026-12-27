@@ -80,3 +80,9 @@ pip install git+https://github.com/tatsy/torchmcubes.git
 ## Project3
 
 Thiet ke mo hinh 3D tu prompt
+
+### Phase 2 — Text-to-3D
+
+Local prompt-based generation with Shap-E, isolated from TripoSR dependencies,
+and automatic evaluation with Mesh Inspector. See [TEXT_TO_3D.md](TEXT_TO_3D.md)
+for the Windows setup, CLI, Gradio workflow, and evaluation protocol.
