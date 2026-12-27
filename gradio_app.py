@@ -1,6 +1,7 @@
 import logging
 import os
 import tempfile
+import threading
 import time
 
 import gradio as gr
@@ -12,6 +13,7 @@ from functools import partial
 
 from tsr.system import TSR
 from mesh_inspector import inspect_to_directory
+from text_job import run_text_job
 import trimesh
 from tsr.utils import remove_background, resize_foreground, to_gradio_3d_orientation
 
@@ -26,15 +28,21 @@ if torch.cuda.is_available():
 else:
     device = "cpu"
 
-model = TSR.from_pretrained(
-    "stabilityai/TripoSR",
-    config_name="config.yaml",
-    weight_name="model.ckpt",
-)
+# Lazy-load TripoSR only when image generation is requested. Serialize
+# both generation modes so they cannot compete for GPU memory.
+model = None
+generation_lock = threading.Lock()
 
-# adjust the chunk size to balance between speed and memory usage
-model.renderer.set_chunk_size(8192)
-model.to(device)
+
+def get_image_model():
+    global model
+    if model is None:
+        model = TSR.from_pretrained(
+            "stabilityai/TripoSR", config_name="config.yaml", weight_name="model.ckpt"
+        )
+        model.renderer.set_chunk_size(8192)
+    return model
+
 
 rembg_session = rembg.new_session(
     providers=["CPUExecutionProvider"]
@@ -65,16 +73,39 @@ def preprocess(input_image, do_remove_background, foreground_ratio):
     return image
 
 
-def generate(image, mc_resolution, formats=["obj", "glb"]):
-    scene_codes = model(image, device=device)
-    mesh = model.extract_mesh(scene_codes, True, resolution=mc_resolution)[0]
-    mesh = to_gradio_3d_orientation(mesh)
-    rv = []
-    for format in formats:
-        mesh_path = tempfile.NamedTemporaryFile(suffix=f".{format}", delete=False)
-        mesh.export(mesh_path.name)
-        rv.append(mesh_path.name)
-    return rv
+def generate(image, mc_resolution, formats=("obj", "glb")):
+    with generation_lock:
+        active_model = get_image_model()
+        try:
+            active_model.to(device)
+            with torch.no_grad():
+                scene_codes = active_model(image, device=device)
+                mesh = active_model.extract_mesh(scene_codes, True, resolution=int(mc_resolution))[0]
+            del scene_codes
+            mesh = to_gradio_3d_orientation(mesh)
+            folder = Path(tempfile.mkdtemp(prefix="triposr-"))
+            rv = []
+            for fmt in formats:
+                mesh_path = folder / f"mesh.{fmt}"
+                mesh.export(str(mesh_path))
+                rv.append(str(mesh_path))
+            return rv
+        finally:
+            # Keep the loaded model on CPU between jobs, freeing GPU for Shap-E.
+            active_model.to("cpu")
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+
+def generate_text(prompt, seed, steps, guidance, text_device):
+    try:
+        with generation_lock:
+            folder, summary = run_text_job(prompt, int(seed), int(steps), float(guidance), text_device)
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise gr.Error(str(exc))
+    return (str(folder / "mesh.glb"), str(folder / "mesh_diagnostics.glb"), summary,
+            str(folder / "mesh.obj"), str(folder / "mesh_quality.json"),
+            str(folder / "mesh_diagnostics.ply"), str(folder / "generation.json"))
 
 
 def inspect_generated(mesh_path):
@@ -92,7 +123,7 @@ def run_example(image_pil):
     return preprocessed, mesh_name_obj, mesh_name_glb
 
 
-with gr.Blocks(title="TripoSR") as interface:
+with gr.Blocks(title="Project 3 | 3D Generation") as interface:
     gr.Markdown(
         """
     # TripoSR Demo
@@ -179,6 +210,30 @@ with gr.Blocks(title="TripoSR") as interface:
             label="Examples",
             examples_per_page=20,
         )
+    with gr.Accordion("Text-to-3D (Shap-E)", open=True):
+        gr.Markdown("Generate from an English prompt in the isolated Shap-E environment. Mesh inspection runs automatically.")
+        with gr.Row():
+            with gr.Column():
+                text_prompt = gr.Textbox(label="Text prompt", value="A brown horse", lines=2)
+                text_seed = gr.Slider(0, 4294967295, step=1, value=42, label="Seed")
+                text_steps = gr.Slider(8, 128, step=8, value=32, label="Diffusion steps")
+                text_guidance = gr.Slider(1, 30, step=0.5, value=15, label="Guidance scale")
+                text_device = gr.Dropdown(["auto", "cuda", "cpu"], value="auto", label="Shap-E device")
+                text_submit = gr.Button("Generate and inspect from prompt", variant="primary")
+            with gr.Column():
+                text_mesh = gr.Model3D(label="Generated mesh (GLB)", interactive=False)
+                text_diagnostics = gr.Model3D(label="Topology diagnostics (red: boundary, orange: non-manifold)", interactive=False)
+        text_report = gr.JSON(label="Text-to-3D quality report")
+        with gr.Row():
+            text_obj = gr.File(label="Original OBJ")
+            text_json = gr.File(label="Mesh quality JSON")
+            text_ply = gr.File(label="Diagnostic PLY")
+            text_metadata = gr.File(label="Generation metadata")
+        text_submit.click(fn=generate_text,
+                          inputs=[text_prompt, text_seed, text_steps, text_guidance, text_device],
+                          outputs=[text_mesh, text_diagnostics, text_report, text_obj,
+                                   text_json, text_ply, text_metadata])
+
     submit.click(fn=check_input_image, inputs=[input_image]).success(
         fn=preprocess,
         inputs=[input_image, do_remove_background, foreground_ratio],
@@ -207,3 +262,4 @@ if __name__ == '__main__':
         server_name="0.0.0.0" if args.listen else None, 
         server_port=args.port
     )
+

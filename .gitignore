@@ -197,3 +197,9 @@ outputs/
 # Secrets
 .env
 .env.*
+
+
+# Text-to-3D local runtime and model weights
+.venv-shap-e/
+venv_new/
+shap_e_model_cache/
