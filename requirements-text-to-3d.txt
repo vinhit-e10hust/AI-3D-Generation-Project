@@ -1,0 +1,6 @@
+# Install only in .venv-shap-e, after installing a suitable PyTorch build.
+numpy==1.26.4
+trimesh==4.0.5
+PyYAML
+ipywidgets
+shap-e @ git+https://github.com/openai/shap-e.git@50131012ee11c9d2617f3886c10f000d3c7a3b43
